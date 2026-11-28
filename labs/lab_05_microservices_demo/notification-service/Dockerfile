@@ -50,7 +50,7 @@ COPY package*.json ./
 RUN npm install --only=production 2>/dev/null || npm install --production || true
 
 # Copy source code
-COPY app.js ./
+COPY app.js tracing.js ./
 COPY queues/ ./queues/
 COPY templates/ ./templates/
 

@@ -1,5 +1,7 @@
 // File Location: labs/lab_05_microservices_demo/notification-service/app.js
 
+require("./tracing");
+
 const express = require("express");
 const mongoose = require("mongoose");
 const amqp = require("amqplib");
@@ -7,12 +9,41 @@ const { Kafka } = require("kafkajs");
 const nodemailer = require("nodemailer");
 const WebSocket = require("ws");
 const http = require("http");
+const promClient = require("prom-client");
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
 app.use(express.json());
+
+// Prometheus metrics: default Node.js process metrics plus HTTP request
+// counts and latency per route, served on /metrics.
+promClient.collectDefaultMetrics();
+const httpRequests = new promClient.Counter({
+  name: "http_requests_total",
+  help: "HTTP requests handled",
+  labelNames: ["method", "endpoint", "status"],
+});
+const httpLatency = new promClient.Histogram({
+  name: "http_request_duration_seconds",
+  help: "HTTP request latency in seconds",
+  labelNames: ["method", "endpoint"],
+});
+app.use((req, res, next) => {
+  if (req.path === "/metrics") return next();
+  const end = httpLatency.startTimer();
+  res.on("finish", () => {
+    const endpoint = req.route ? req.baseUrl + req.route.path : "unmatched";
+    end({ method: req.method, endpoint });
+    httpRequests.inc({ method: req.method, endpoint, status: res.statusCode });
+  });
+  next();
+});
+app.get("/metrics", async (req, res) => {
+  res.set("Content-Type", promClient.register.contentType);
+  res.end(await promClient.register.metrics());
+});
 
 // Configuration
 const PORT = process.env.PORT || 3000;

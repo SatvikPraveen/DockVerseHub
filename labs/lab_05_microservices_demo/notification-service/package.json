@@ -15,7 +15,13 @@
     "amqplib": "^0.10.3",
     "kafkajs": "^2.2.4",
     "nodemailer": "^10.6.1",
-    "ws": "^8.14.2"
+    "ws": "^8.14.2",
+    "prom-client": "15.1.3",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/instrumentation-http": "0.301.2",
+    "@opentelemetry/instrumentation-express": "0.73.0"
   },
   "devDependencies": {
     "nodemon": "^3.0.1",
