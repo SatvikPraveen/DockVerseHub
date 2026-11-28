@@ -3,7 +3,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const amqp = require("amqplib");
-const kafka = require("kafkajs");
+const { Kafka } = require("kafkajs");
 const nodemailer = require("nodemailer");
 const WebSocket = require("ws");
 const http = require("http");
@@ -104,7 +104,7 @@ class NotificationService {
 
   async initKafka() {
     try {
-      const kafka_client = kafka({
+      const kafka_client = new Kafka({
         clientId: "notification-service",
         brokers: KAFKA_BROKERS,
       });
