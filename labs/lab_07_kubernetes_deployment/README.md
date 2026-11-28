@@ -191,6 +191,7 @@ metadata:
 data:
   DATABASE_URL: "postgres://postgres:5432/lab07"
   API_BASE_URL: "http://api-service:5000"
+  CORS_ALLOWED_ORIGIN: "http://localhost:3000"
   NODE_ENV: "production"
 ```
 
