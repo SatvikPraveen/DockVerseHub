@@ -381,10 +381,8 @@
 │   │   └── README.md
 │   ├── lab_05_microservices_demo
 │   │   ├── api-gateway
-│   │   │   ├── auth-middleware.js
 │   │   │   ├── Dockerfile
 │   │   │   ├── nginx.conf
-│   │   │   ├── package.json
 │   │   │   └── rate-limiting.conf
 │   │   ├── database
 │   │   │   ├── mongodb
