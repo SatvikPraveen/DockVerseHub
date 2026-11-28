@@ -46,10 +46,13 @@ const notificationSchema = new mongoose.Schema({
 
 const Notification = mongoose.model("Notification", notificationSchema);
 
-// Email transporter
+// Email transporter. Defaults to the lab's Mailpit SMTP server; override with
+// SMTP_HOST / SMTP_PORT to use another server.
+const SMTP_HOST = process.env.SMTP_HOST || "mailpit";
+const SMTP_PORT = parseInt(process.env.SMTP_PORT || "1025", 10);
 const emailTransporter = nodemailer.createTransport({
-  host: "localhost",
-  port: 1025,
+  host: SMTP_HOST,
+  port: SMTP_PORT,
   ignoreTLS: true,
 });
 

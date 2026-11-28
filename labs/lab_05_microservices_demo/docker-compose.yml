@@ -68,6 +68,8 @@ services:
       - MONGODB_URL=mongodb://notification-db:27017/notifications
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - KAFKA_BROKERS=kafka:9092
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
     # The service connects to RabbitMQ and Kafka once at start-up, so wait
     # until the brokers accept connections rather than until they start.
     depends_on:
@@ -77,6 +79,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     networks:
       - backend
 
@@ -140,6 +144,17 @@ services:
       interval: 10s
       timeout: 10s
       retries: 12
+    networks:
+      - backend
+      # management is not internal, so the published UI port is reachable
+      - management
+
+  # Mail catcher: receives the notification service's emails over SMTP
+  # (port 1025 on the backend network) and shows them in a web UI.
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "8025:8025"
     networks:
       - backend
       # management is not internal, so the published UI port is reachable
