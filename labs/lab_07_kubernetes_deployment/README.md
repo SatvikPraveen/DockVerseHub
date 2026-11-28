@@ -89,6 +89,17 @@ minikube status
 kubectl cluster-info
 ```
 
+### Step 1b: Build the Images into Minikube
+
+The Deployments use `imagePullPolicy: Never`, so the images must exist inside
+the cluster's Docker daemon:
+
+```bash
+eval $(minikube docker-env)
+docker build -t lab-07-api:latest app/api
+docker build -t lab-07-frontend:latest app/frontend
+```
+
 ### Step 2: Create Namespace
 
 ```bash
@@ -164,6 +175,16 @@ kubectl port-forward service/frontend 3000:80 -n lab-07
 # In another terminal, access:
 # http://localhost:3000
 ```
+
+Only the frontend needs to be reachable. Its nginx serves the React app and
+proxies `/api/*` to `api-service:5000` inside the cluster (the `API_UPSTREAM`
+variable, taken from the ConfigMap's `API_BASE_URL`), so the browser never
+calls the API directly and no port-forward to the API is needed. On Minikube
+you can also use the LoadBalancer Service with `minikube tunnel` or
+`minikube service frontend -n lab-07`.
+
+With Docker Compose (`docker compose up --build`) the same image proxies
+`/api` to the `api` service: open http://localhost:3000.
 
 ---
 
