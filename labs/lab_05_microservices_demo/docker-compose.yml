@@ -156,7 +156,7 @@ services:
 
   # Message Queues
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    image: rabbitmq:3.13.7-management-alpine
     environment:
       - RABBITMQ_DEFAULT_USER=guest
       - RABBITMQ_DEFAULT_PASS=guest
@@ -242,7 +242,7 @@ services:
       - management
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.16.0
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
     ports:
@@ -253,17 +253,60 @@ services:
       - management
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.0.14
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=admin
     ports:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     networks:
       - backend
       # management is not internal, so the published UI port is reachable
       - management
+
+  # Prometheus exporters for components without a native /metrics endpoint
+  gateway-exporter:
+    image: nginx/nginx-prometheus-exporter:1.5.3
+    command: ["--nginx.scrape-uri=http://api-gateway:8081/stub_status"]
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - backend
+
+  user-db-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      - DATA_SOURCE_URI=user-db:5432/users?sslmode=disable
+      - DATA_SOURCE_USER=user
+      - DATA_SOURCE_PASS=password
+    depends_on:
+      user-db:
+        condition: service_healthy
+    networks:
+      - backend
+
+  order-db-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      - DATA_SOURCE_URI=order-db:5432/orders?sslmode=disable
+      - DATA_SOURCE_USER=order
+      - DATA_SOURCE_PASS=password
+    depends_on:
+      - order-db
+    networks:
+      - backend
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0-alpine
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - backend
 
 networks:
   frontend:

@@ -11,42 +11,43 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
+  # nginx stub_status via nginx-prometheus-exporter
   - job_name: "api-gateway"
     static_configs:
-      - targets: ["api-gateway:80"]
-    metrics_path: "/metrics"
-    scrape_interval: 30s
+      - targets: ["gateway-exporter:9113"]
 
+  # user-service and order-service run several replicas; DNS service
+  # discovery turns every replica's address into its own target.
   - job_name: "user-service"
-    static_configs:
-      - targets: ["user-service:5000"]
+    dns_sd_configs:
+      - names: ["user-service"]
+        type: A
+        port: 5000
     metrics_path: "/metrics"
-    scrape_interval: 30s
 
   - job_name: "order-service"
-    static_configs:
-      - targets: ["order-service:8080"]
+    dns_sd_configs:
+      - names: ["order-service"]
+        type: A
+        port: 8080
     metrics_path: "/metrics"
-    scrape_interval: 30s
 
   - job_name: "notification-service"
     static_configs:
       - targets: ["notification-service:3000"]
     metrics_path: "/metrics"
-    scrape_interval: 30s
 
+  # postgres_exporter, one per database
   - job_name: "postgres"
     static_configs:
-      - targets: ["user-db:5432", "order-db:5432"]
-    scrape_interval: 60s
+      - targets: ["user-db-exporter:9187", "order-db-exporter:9187"]
 
   - job_name: "redis"
     static_configs:
-      - targets: ["redis:6379"]
-    scrape_interval: 60s
+      - targets: ["redis-exporter:9121"]
 
+  # Built-in rabbitmq_prometheus plugin
   - job_name: "rabbitmq"
     static_configs:
-      - targets: ["rabbitmq:15672"]
-    metrics_path: "/api/metrics"
-    scrape_interval: 60s
+      - targets: ["rabbitmq:15692"]
+    metrics_path: "/metrics"
