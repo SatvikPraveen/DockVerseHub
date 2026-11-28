@@ -33,13 +33,16 @@ services:
     environment:
       - DATABASE_URL=postgresql://user:password@user-db:5432/users
       - REDIS_URL=redis://redis:6379/0
-      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+      - OTEL_SERVICE_NAME=user-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     # The service creates its tables on start-up, so wait for PostgreSQL.
     depends_on:
       user-db:
         condition: service_healthy
       redis:
         condition: service_started
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
     deploy:
@@ -58,10 +61,15 @@ services:
     environment:
       - DATABASE_URL=postgresql://order:password@order-db:5432/orders
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+      - OTEL_SERVICE_NAME=order-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     depends_on:
-      - order-db
-      - rabbitmq
+      order-db:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
     deploy:
@@ -78,6 +86,8 @@ services:
       - KAFKA_BROKERS=kafka:9092
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
+      - OTEL_SERVICE_NAME=notification-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     # The service connects to RabbitMQ and Kafka once at start-up, so wait
     # until the brokers accept connections rather than until they start.
     depends_on:
@@ -89,6 +99,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
 
@@ -213,13 +225,17 @@ services:
       - backend
 
   # Monitoring & Tracing
+  # Jaeger v2 all-in-one (in-memory storage). The services export spans
+  # with OpenTelemetry over OTLP/HTTP to jaeger:4318; the UI is on 16686.
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/jaeger:2.23.0
     ports:
       - "16686:16686"
-      - "14268:14268"
-    environment:
-      - COLLECTOR_ZIPKIN_HTTP_PORT=9411
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:13133/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
       # management is not internal, so the published UI port is reachable
