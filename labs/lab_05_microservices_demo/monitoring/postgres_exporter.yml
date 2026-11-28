@@ -1,0 +1,5 @@
+# File Location: labs/lab_05_microservices_demo/monitoring/postgres_exporter.yml
+
+# postgres_exporter reads its connection from DATA_SOURCE_* variables; this
+# file only declares that no multi-target auth modules are used.
+auth_modules: {}

@@ -292,7 +292,7 @@ services:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
     networks:
       - backend
       # management is not internal, so the published UI port is reachable
@@ -310,6 +310,9 @@ services:
 
   user-db-exporter:
     image: prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--config.file=/etc/postgres_exporter.yml"]
+    volumes:
+      - ./monitoring/postgres_exporter.yml:/etc/postgres_exporter.yml:ro
     environment:
       - DATA_SOURCE_URI=user-db:5432/users?sslmode=disable
       - DATA_SOURCE_USER=user
@@ -322,6 +325,9 @@ services:
 
   order-db-exporter:
     image: prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--config.file=/etc/postgres_exporter.yml"]
+    volumes:
+      - ./monitoring/postgres_exporter.yml:/etc/postgres_exporter.yml:ro
     environment:
       - DATA_SOURCE_URI=order-db:5432/orders?sslmode=disable
       - DATA_SOURCE_USER=order
