@@ -78,13 +78,22 @@ const notificationSchema = new mongoose.Schema({
 const Notification = mongoose.model("Notification", notificationSchema);
 
 // Email transporter. Defaults to the lab's Mailpit SMTP server; override with
-// SMTP_HOST / SMTP_PORT to use another server.
+// SMTP_HOST / SMTP_PORT to use another server. For a real relay set
+// SMTP_USER / SMTP_PASS and SMTP_REQUIRE_TLS=true (STARTTLS) or
+// SMTP_SECURE=true (implicit TLS, usually port 465).
 const SMTP_HOST = process.env.SMTP_HOST || "mailpit";
 const SMTP_PORT = parseInt(process.env.SMTP_PORT || "1025", 10);
+const SMTP_SECURE = process.env.SMTP_SECURE === "true";
+const SMTP_REQUIRE_TLS = process.env.SMTP_REQUIRE_TLS === "true";
 const emailTransporter = nodemailer.createTransport({
   host: SMTP_HOST,
   port: SMTP_PORT,
-  ignoreTLS: true,
+  secure: SMTP_SECURE,
+  requireTLS: SMTP_REQUIRE_TLS,
+  ignoreTLS: !SMTP_SECURE && !SMTP_REQUIRE_TLS,
+  auth: process.env.SMTP_USER
+    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+    : undefined,
 });
 
 class NotificationService {
@@ -306,7 +315,7 @@ class NotificationService {
 
   async sendEmailNotification(notification) {
     await emailTransporter.sendMail({
-      from: "notifications@dockversehub.com",
+      from: process.env.SMTP_FROM || "notifications@dockversehub.com",
       to: notification.metadata.email,
       subject: notification.title,
       text: notification.message,
