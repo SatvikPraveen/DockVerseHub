@@ -170,7 +170,12 @@ services:
       - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
       - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
     depends_on:
-      - zookeeper
+      zookeeper:
+        condition: service_healthy
+    # After a partial restart ZooKeeper can still hold the previous broker's
+    # registration until its session expires; the broker then exits with
+    # NodeExists and succeeds on a later attempt.
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:9092"]
       interval: 10s
@@ -185,6 +190,12 @@ services:
     environment:
       - ZOOKEEPER_CLIENT_PORT=2181
       - ZOOKEEPER_TICK_TIME=2000
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/2181"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
     networks:
       - backend
 
