@@ -1,9 +1,8 @@
 # File Location: labs/lab_05_microservices_demo/user-service/models/profile.py
 
-from flask_sqlalchemy import SQLAlchemy
 import datetime
 
-db = SQLAlchemy()
+from models import db
 
 class UserProfile(db.Model):
     __tablename__ = 'user_profiles'

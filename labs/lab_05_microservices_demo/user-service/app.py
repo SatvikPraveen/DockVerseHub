@@ -1,7 +1,6 @@
 # File Location: labs/lab_05_microservices_demo/user-service/app.py
 
 from flask import Flask, request, jsonify
-from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
 from flask_migrate import Migrate
 from flask_cors import CORS
@@ -13,7 +12,12 @@ import datetime
 import logging
 from functools import wraps
 import json
+import time
 import requests
+
+from models import db
+from models.user import User
+from models.profile import UserProfile
 
 app = Flask(__name__)
 CORS(app)
@@ -25,8 +29,8 @@ app.config['SECRET_KEY'] = os.getenv('JWT_SECRET', 'your-secret-key')
 app.config['JWT_EXPIRATION_DELTA'] = datetime.timedelta(hours=24)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file upload
 
-# Initialize extensions
-db = SQLAlchemy(app)
+# Initialize extensions (one shared SQLAlchemy instance, defined in models/)
+db.init_app(app)
 migrate = Migrate(app, db)
 
 # Redis connection for caching and sessions
@@ -43,9 +47,26 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Import models
-from models.user import User
-from models.profile import UserProfile
+# Create the tables on start-up. Every gunicorn worker (and every replica)
+# runs this, so on PostgreSQL a transaction-scoped advisory lock serialises
+# the CREATE TABLE IF NOT EXISTS statements. Retries cover a database that is
+# still starting.
+def init_db(retries=10, delay=2):
+    for attempt in range(1, retries + 1):
+        try:
+            with app.app_context():
+                with db.engine.begin() as conn:
+                    if conn.dialect.name == 'postgresql':
+                        conn.execute(text('SELECT pg_advisory_xact_lock(5005)'))
+                    db.metadata.create_all(conn)
+            return
+        except Exception as e:
+            if attempt == retries:
+                raise
+            logger.warning(f"Database not ready ({e}); retry {attempt}/{retries}")
+            time.sleep(delay)
+
+init_db()
 
 # Jaeger tracing setup
 JAEGER_ENDPOINT = os.getenv('JAEGER_ENDPOINT')

@@ -1,7 +1,5 @@
 # File Location: labs/lab_05_microservices_demo/docker-compose.yml
 
-version: "3.8"
-
 services:
   # API Gateway
   api-gateway:
@@ -11,13 +9,17 @@ services:
     container_name: api-gateway
     ports:
       - "80:80"
-      - "443:443"
     volumes:
       - ./api-gateway/nginx.conf:/etc/nginx/nginx.conf
+    # nginx resolves its upstream hostnames once at start-up, so start it
+    # after the services exist and are serving.
     depends_on:
-      - user-service
-      - order-service
-      - notification-service
+      user-service:
+        condition: service_healthy
+      order-service:
+        condition: service_started
+      notification-service:
+        condition: service_healthy
     networks:
       - frontend
       - backend
@@ -32,16 +34,19 @@ services:
       - DATABASE_URL=postgresql://user:password@user-db:5432/users
       - REDIS_URL=redis://redis:6379/0
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+    # The service creates its tables on start-up, so wait for PostgreSQL.
     depends_on:
-      - user-db
-      - redis
+      user-db:
+        condition: service_healthy
+      redis:
+        condition: service_started
     networks:
       - backend
     deploy:
       replicas: 2
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
-      interval: 30s
+      interval: 10s
       timeout: 10s
       retries: 3
 
@@ -71,6 +76,8 @@ services:
       - MONGODB_URL=mongodb://notification-db:27017/notifications
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - KAFKA_BROKERS=kafka:9092
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
     # The service connects to RabbitMQ and Kafka once at start-up, so wait
     # until the brokers accept connections rather than until they start.
     depends_on:
@@ -80,6 +87,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     networks:
       - backend
 
@@ -92,6 +101,11 @@ services:
       - POSTGRES_PASSWORD=password
     volumes:
       - user_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d users"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
 
@@ -145,6 +159,19 @@ services:
       retries: 12
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
+
+  # Mail catcher: receives the notification service's emails over SMTP
+  # (port 1025 on the backend network) and shows them in a web UI.
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "8025:8025"
+    networks:
+      - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   kafka:
     # cp-kafka 8.x dropped ZooKeeper mode (KRaft only); this lab runs Kafka
@@ -156,7 +183,12 @@ services:
       - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
       - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
     depends_on:
-      - zookeeper
+      zookeeper:
+        condition: service_healthy
+    # After a partial restart ZooKeeper can still hold the previous broker's
+    # registration until its session expires; the broker then exits with
+    # NodeExists and succeeds on a later attempt.
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:9092"]
       interval: 10s
@@ -171,6 +203,12 @@ services:
     environment:
       - ZOOKEEPER_CLIENT_PORT=2181
       - ZOOKEEPER_TICK_TIME=2000
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/2181"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
     networks:
       - backend
 
@@ -184,6 +222,8 @@ services:
       - COLLECTOR_ZIPKIN_HTTP_PORT=9411
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   prometheus:
     image: prom/prometheus:latest
@@ -193,6 +233,8 @@ services:
       - "9090:9090"
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   grafana:
     image: grafana/grafana:latest
@@ -204,13 +246,20 @@ services:
       - grafana_data:/var/lib/grafana
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
 networks:
   frontend:
     driver: bridge
+  # Services and databases stay on an internal network (no route to or from
+  # the host); only the gateway and the management UIs are also attached to
+  # non-internal networks.
   backend:
     driver: bridge
     internal: true
+  management:
+    driver: bridge
 
 volumes:
   user_db_data:
