@@ -55,8 +55,11 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt gunicorn
 
 # Copy application code
-COPY app.py .
+COPY app.py telemetry.py gunicorn.conf.py ./
 COPY models/ ./models/
+
+# prometheus_client aggregates the gunicorn workers' metrics through this dir
+ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus-multiproc
 
 # Create necessary directories
 RUN mkdir -p /app/logs /app/uploads /app/templates /app/static && \
