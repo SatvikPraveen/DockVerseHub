@@ -333,10 +333,10 @@ app.post("/api/notifications", async (req, res) => {
       metadata = {},
     } = req.body;
 
-    if (!userId || !title || !message) {
+    if (!userId || !type || !title || !message) {
       return res
         .status(400)
-        .json({ error: "userId, title, and message are required" });
+        .json({ error: "userId, type, title, and message are required" });
     }
 
     const notification = await notificationService.createNotification({
