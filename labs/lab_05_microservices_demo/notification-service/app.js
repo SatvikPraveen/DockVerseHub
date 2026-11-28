@@ -109,16 +109,18 @@ class NotificationService {
         brokers: KAFKA_BROKERS,
       });
 
-      this.kafkaProducer = kafka_client.producer();
-      await this.kafkaProducer.connect();
+      // Assign the clients only once connected, so /health does not report
+      // Kafka as connected after a failed connection attempt.
+      const producer = kafka_client.producer();
+      await producer.connect();
 
-      this.kafkaConsumer = kafka_client.consumer({
+      const consumer = kafka_client.consumer({
         groupId: "notification-group",
       });
-      await this.kafkaConsumer.connect();
-      await this.kafkaConsumer.subscribe({ topic: "user-events" });
+      await consumer.connect();
+      await consumer.subscribe({ topic: "user-events" });
 
-      await this.kafkaConsumer.run({
+      await consumer.run({
         eachMessage: async ({ topic, partition, message }) => {
           try {
             const data = JSON.parse(message.value.toString());
@@ -129,6 +131,8 @@ class NotificationService {
         },
       });
 
+      this.kafkaProducer = producer;
+      this.kafkaConsumer = consumer;
       console.log("Connected to Kafka");
     } catch (error) {
       console.error("Kafka connection error:", error);
