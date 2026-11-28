@@ -132,7 +132,9 @@ services:
       - backend
 
   kafka:
-    image: confluentinc/cp-kafka:latest
+    # cp-kafka 8.x dropped ZooKeeper mode (KRaft only); this lab runs Kafka
+    # with ZooKeeper, so both images are pinned to the last 7.9 release.
+    image: confluentinc/cp-kafka:7.9.6
     environment:
       - KAFKA_BROKER_ID=1
       - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
@@ -144,7 +146,7 @@ services:
       - backend
 
   zookeeper:
-    image: confluentinc/cp-zookeeper:latest
+    image: confluentinc/cp-zookeeper:7.9.6
     environment:
       - ZOOKEEPER_CLIENT_PORT=2181
       - ZOOKEEPER_TICK_TIME=2000

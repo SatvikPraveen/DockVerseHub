@@ -213,7 +213,7 @@ services:
     restart: always
 
   kafka:
-    image: confluentinc/cp-kafka:latest
+    image: confluentinc/cp-kafka:7.9.6
     container_name: kafka-prod
     environment:
       - KAFKA_BROKER_ID=1
@@ -230,7 +230,7 @@ services:
     restart: always
 
   zookeeper:
-    image: confluentinc/cp-zookeeper:latest
+    image: confluentinc/cp-zookeeper:7.9.6
     container_name: zookeeper-prod
     environment:
       - ZOOKEEPER_CLIENT_PORT=2181
