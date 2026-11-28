@@ -95,8 +95,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       mailpit:
         condition: service_started
       jaeger:
@@ -207,6 +207,38 @@ services:
       timeout: 20s
       start_period: 20s
       retries: 12
+    networks:
+      - backend
+
+  # One-shot job: create the topics before any client connects, so the
+  # notification service does not trigger auto-creation (and the "no leader" /
+  # "group coordinator not available" errors that come with it).
+  # Describing the consumer group makes Kafka create __consumer_offsets; the
+  # job then waits until every partition has a leader.
+  kafka-init:
+    image: confluentinc/cp-kafka:7.9.6
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        set -e
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic user-events --partitions 1 --replication-factor 1
+        kafka-consumer-groups --bootstrap-server kafka:9092 --describe \
+          --group notification-group > /dev/null 2>&1 || true
+        for i in $$(seq 1 60); do
+          if kafka-topics --bootstrap-server kafka:9092 --describe --topic __consumer_offsets > /dev/null 2>&1 &&
+             [ -z "$$(kafka-topics --bootstrap-server kafka:9092 --describe --unavailable-partitions)" ]; then
+            echo "Kafka topics ready"
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Kafka topics not ready after 120s" >&2
+        exit 1
+    restart: "no"
     networks:
       - backend
 
