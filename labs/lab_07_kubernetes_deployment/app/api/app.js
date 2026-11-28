@@ -24,15 +24,31 @@ const pool = new Pool({
   password: process.env.DATABASE_PASSWORD || 'postgres',
 });
 
-// Initialize database
-async function initDB() {
+// Initialize database. PostgreSQL may still be starting (Kubernetes starts
+// all Deployments at once), so retry until it accepts connections. Several
+// replicas run this at the same time, so a transaction-scoped advisory lock
+// makes the create-and-seed step run once.
+async function initDB(attempt = 1) {
+  const client = await pool.connect().catch((err) => err);
+  if (client instanceof Error) {
+    if (attempt >= 30) {
+      console.error('Database initialization failed, giving up:', client.message);
+      process.exit(1);
+    }
+    console.log(`Database not ready (${client.message}); retry ${attempt}/30 in 2s`);
+    setTimeout(() => initDB(attempt + 1), 2000);
+    return;
+  }
+
   try {
-    const res = await pool.query(
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(7007)');
+    const res = await client.query(
       "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'users')"
     );
-    
+
     if (!res.rows[0].exists) {
-      await pool.query(`
+      await client.query(`
         CREATE TABLE users (
           id SERIAL PRIMARY KEY,
           name VARCHAR(100) NOT NULL,
@@ -40,19 +56,23 @@ async function initDB() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
       `);
-      
+
       // Insert sample data
-      await pool.query(`
+      await client.query(`
         INSERT INTO users (name, email) VALUES
         ('Alice Johnson', 'alice@example.com'),
         ('Bob Smith', 'bob@example.com'),
         ('Carol White', 'carol@example.com')
       `);
-      
+
       console.log('Database initialized with sample data');
     }
+    await client.query('COMMIT');
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('Database initialization error:', err);
+  } finally {
+    client.release();
   }
 }
 

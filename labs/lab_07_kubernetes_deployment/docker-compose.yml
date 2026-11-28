@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   postgres:
-    image: postgres:13-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: lab07
       POSTGRES_USER: postgres
@@ -37,7 +35,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      # node:16-alpine has no curl; use the image's own health check script
+      # The node:alpine image has no curl; use the image's own health check script
       test: ["CMD", "node", "healthcheck.js"]
       interval: 10s
       timeout: 5s
@@ -47,10 +45,10 @@ services:
     build:
       context: ./app/frontend
       dockerfile: Dockerfile
-      # Vite inlines VITE_* variables when the bundle is built, so the API URL
-      # is a build argument; a runtime environment entry would have no effect.
-      args:
-        VITE_API_BASE_URL: http://localhost:5000
+    # nginx in the frontend image serves the app and proxies /api to the API,
+    # so the browser only talks to http://localhost:3000.
+    environment:
+      API_UPSTREAM: http://api:5000
     ports:
       - "3000:80"
     depends_on:
