@@ -105,6 +105,22 @@ func createOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// "main healthcheck" probes the running server and exits 0/1. The
+	// production image is FROM scratch (no wget/curl), so the compose
+	// healthcheck runs the binary itself.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		port := os.Getenv("PORT")
+		if port == "" {
+			port = "8080"
+		}
+		client := http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get("http://127.0.0.1:" + port + "/health")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
 	shutdown := setupTracing(context.Background())
 	defer shutdown(context.Background())
 
