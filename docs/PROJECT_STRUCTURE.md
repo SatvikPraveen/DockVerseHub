@@ -386,7 +386,7 @@
 │   │   │   └── rate-limiting.conf
 │   │   ├── database
 │   │   │   ├── mongodb
-│   │   │   │   └── init-notificaiton-db.js
+│   │   │   │   └── init-notification-db.js
 │   │   │   ├── postgres
 │   │   │   │   ├── init-order-db.sql
 │   │   │   │   └── init-user-db.sql
