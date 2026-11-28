@@ -1,7 +1,5 @@
 # File Location: labs/lab_05_microservices_demo/docker-compose.yml
 
-version: "3.8"
-
 services:
   # API Gateway
   api-gateway:
@@ -144,6 +142,8 @@ services:
       retries: 12
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   kafka:
     # cp-kafka 8.x dropped ZooKeeper mode (KRaft only); this lab runs Kafka
@@ -183,6 +183,8 @@ services:
       - COLLECTOR_ZIPKIN_HTTP_PORT=9411
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   prometheus:
     image: prom/prometheus:latest
@@ -192,6 +194,8 @@ services:
       - "9090:9090"
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
   grafana:
     image: grafana/grafana:latest
@@ -203,13 +207,20 @@ services:
       - grafana_data:/var/lib/grafana
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
 
 networks:
   frontend:
     driver: bridge
+  # Services and databases stay on an internal network (no route to or from
+  # the host); only the gateway and the management UIs are also attached to
+  # non-internal networks.
   backend:
     driver: bridge
     internal: true
+  management:
+    driver: bridge
 
 volumes:
   user_db_data:
