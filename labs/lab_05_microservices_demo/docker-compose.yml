@@ -71,10 +71,15 @@ services:
       - MONGODB_URL=mongodb://notification-db:27017/notifications
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - KAFKA_BROKERS=kafka:9092
+    # The service connects to RabbitMQ and Kafka once at start-up, so wait
+    # until the brokers accept connections rather than until they start.
     depends_on:
-      - notification-db
-      - rabbitmq
-      - kafka
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
     networks:
       - backend
 
@@ -107,6 +112,11 @@ services:
       - MONGO_INITDB_DATABASE=notifications
     volumes:
       - notification_db_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - backend
 
@@ -128,11 +138,18 @@ services:
       - "15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
     networks:
       - backend
 
   kafka:
-    image: confluentinc/cp-kafka:latest
+    # cp-kafka 8.x dropped ZooKeeper mode (KRaft only); this lab runs Kafka
+    # with ZooKeeper, so both images are pinned to the last 7.9 release.
+    image: confluentinc/cp-kafka:7.9.6
     environment:
       - KAFKA_BROKER_ID=1
       - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
@@ -140,11 +157,17 @@ services:
       - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
     depends_on:
       - zookeeper
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:9092"]
+      interval: 10s
+      timeout: 20s
+      start_period: 20s
+      retries: 12
     networks:
       - backend
 
   zookeeper:
-    image: confluentinc/cp-zookeeper:latest
+    image: confluentinc/cp-zookeeper:7.9.6
     environment:
       - ZOOKEEPER_CLIENT_PORT=2181
       - ZOOKEEPER_TICK_TIME=2000

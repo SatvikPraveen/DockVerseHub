@@ -29,13 +29,16 @@ services:
       DATABASE_PASSWORD: postgres-password-123
       NODE_ENV: development
       JWT_SECRET: jwt-secret-key-lab07
+      # Origin the browser loads the frontend from (published on port 3000)
+      CORS_ALLOWED_ORIGIN: http://localhost:3000
     ports:
       - "5000:5000"
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      # node:16-alpine has no curl; use the image's own health check script
+      test: ["CMD", "node", "healthcheck.js"]
       interval: 10s
       timeout: 5s
       retries: 5

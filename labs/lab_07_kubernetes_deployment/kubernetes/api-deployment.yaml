@@ -55,6 +55,11 @@ spec:
             secretKeyRef:
               name: app-secret
               key: JWT_SECRET
+        - name: CORS_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: CORS_ALLOWED_ORIGIN
         
         readinessProbe:
           httpGet:

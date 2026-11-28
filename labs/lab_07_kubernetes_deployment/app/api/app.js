@@ -1,9 +1,19 @@
 require('dotenv').config();
 const express = require('express');
 const { Pool } = require('pg');
+const cors = require('cors');
 
 const app = express();
 app.use(express.json());
+
+// CORS: the frontend is served from a different origin than the API, so the
+// browser only lets it read responses from the origins listed here.
+// CORS_ALLOWED_ORIGIN takes one origin or a comma-separated list.
+const allowedOrigins = (process.env.CORS_ALLOWED_ORIGIN || 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({ origin: allowedOrigins }));
 
 // PostgreSQL connection pool
 const pool = new Pool({

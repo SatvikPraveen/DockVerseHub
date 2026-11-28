@@ -3,7 +3,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const amqp = require("amqplib");
-const kafka = require("kafkajs");
+const { Kafka } = require("kafkajs");
 const nodemailer = require("nodemailer");
 const WebSocket = require("ws");
 const http = require("http");
@@ -104,21 +104,23 @@ class NotificationService {
 
   async initKafka() {
     try {
-      const kafka_client = kafka({
+      const kafka_client = new Kafka({
         clientId: "notification-service",
         brokers: KAFKA_BROKERS,
       });
 
-      this.kafkaProducer = kafka_client.producer();
-      await this.kafkaProducer.connect();
+      // Assign the clients only once connected, so /health does not report
+      // Kafka as connected after a failed connection attempt.
+      const producer = kafka_client.producer();
+      await producer.connect();
 
-      this.kafkaConsumer = kafka_client.consumer({
+      const consumer = kafka_client.consumer({
         groupId: "notification-group",
       });
-      await this.kafkaConsumer.connect();
-      await this.kafkaConsumer.subscribe({ topic: "user-events" });
+      await consumer.connect();
+      await consumer.subscribe({ topic: "user-events" });
 
-      await this.kafkaConsumer.run({
+      await consumer.run({
         eachMessage: async ({ topic, partition, message }) => {
           try {
             const data = JSON.parse(message.value.toString());
@@ -129,6 +131,8 @@ class NotificationService {
         },
       });
 
+      this.kafkaProducer = producer;
+      this.kafkaConsumer = consumer;
       console.log("Connected to Kafka");
     } catch (error) {
       console.error("Kafka connection error:", error);
@@ -329,10 +333,10 @@ app.post("/api/notifications", async (req, res) => {
       metadata = {},
     } = req.body;
 
-    if (!userId || !title || !message) {
+    if (!userId || !type || !title || !message) {
       return res
         .status(400)
-        .json({ error: "userId, title, and message are required" });
+        .json({ error: "userId, type, title, and message are required" });
     }
 
     const notification = await notificationService.createNotification({
