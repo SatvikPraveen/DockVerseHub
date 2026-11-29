@@ -20,6 +20,8 @@ services:
         condition: service_started
       notification-service:
         condition: service_healthy
+      jaeger:
+        condition: service_healthy
     networks:
       - frontend
       - backend
@@ -167,10 +169,16 @@ services:
       - "15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    # Run the CLI as the rabbitmq user. docker exec runs as root with
+    # HOME=/var/lib/rabbitmq, so a root CLI that ran before the broker had
+    # created .erlang.cookie wrote it as root:root 0400 and the broker then
+    # exited with "Error when reading .erlang.cookie: eacces".
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 10s
+      start_period: 60s
+      start_interval: 2s
       retries: 12
     networks:
       - backend
@@ -263,7 +271,9 @@ services:
   # Jaeger v2 all-in-one (in-memory storage). The services export spans
   # with OpenTelemetry over OTLP/HTTP to jaeger:4318; the UI is on 16686.
   jaeger:
-    image: jaegertracing/jaeger:2.23.0
+    # Pinned to 2.20: Jaeger 2.21 removed the /api/services and /api/traces
+    # HTTP endpoints that Grafana's Jaeger data source uses for search.
+    image: jaegertracing/jaeger:2.20.0
     ports:
       - "16686:16686"
     healthcheck:

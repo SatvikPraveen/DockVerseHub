@@ -1,8 +1,6 @@
 # File Location: labs/lab_05_microservices_demo/monitoring/grafana/provisioning/datasources/datasources.yml
 
 # Provisioned when Grafana starts, so Explore works without manual setup.
-# Traces are viewed in the Jaeger UI (http://localhost:16686): Jaeger 2.23
-# serves only its v3 query API, which Grafana's Jaeger data source does not use.
 apiVersion: 1
 
 datasources:
@@ -13,3 +11,9 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
 
+  # Trace search in Explore. Requires Jaeger <= 2.20 (see docker-compose.yml).
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686

@@ -100,10 +100,14 @@ databases and brokers they depend on report healthy.
   PostgreSQL databases and Redis; RabbitMQ uses its built-in plugin. All
   targets are listed at http://localhost:9090/targets. Grafana has Prometheus
   provisioned as its default data source.
-- **Tracing**: the user, order and notification services use the
-  OpenTelemetry SDK and export spans over OTLP to Jaeger
-  (`OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318`). Make a request through the
-  gateway, then open http://localhost:16686 and pick a service.
+- **Tracing**: the gateway (nginx `ngx_otel_module`, from the official
+  `nginx:*-alpine-otel` image) starts a trace for each API request and passes
+  the W3C `traceparent` header on, and the user, order and notification
+  services (OpenTelemetry SDK, OTLP to `http://jaeger:4318`) add their spans to
+  the same trace. Make a request through the gateway, then open
+  http://localhost:16686 and pick `api-gateway`, or use Grafana Explore with
+  the provisioned **Jaeger** data source. Jaeger is pinned to 2.20 because
+  2.21 removed the HTTP endpoints Grafana's Jaeger data source searches with.
 - **Kafka topics** are created by the one-shot `kafka-init` job before the
   notification service starts.
 
