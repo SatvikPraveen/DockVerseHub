@@ -271,7 +271,9 @@ services:
   # Jaeger v2 all-in-one (in-memory storage). The services export spans
   # with OpenTelemetry over OTLP/HTTP to jaeger:4318; the UI is on 16686.
   jaeger:
-    image: jaegertracing/jaeger:2.23.0
+    # Pinned to 2.20: Jaeger 2.21 removed the /api/services and /api/traces
+    # HTTP endpoints that Grafana's Jaeger data source uses for search.
+    image: jaegertracing/jaeger:2.20.0
     ports:
       - "16686:16686"
     healthcheck:

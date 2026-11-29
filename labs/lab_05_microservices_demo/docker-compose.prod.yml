@@ -356,7 +356,9 @@ services:
 
   # Monitoring and Tracing
   jaeger:
-    image: jaegertracing/jaeger:2.23.0
+    # Pinned to 2.20: Jaeger 2.21 removed the /api/services and /api/traces
+    # HTTP endpoints that Grafana's Jaeger data source uses for search.
+    image: jaegertracing/jaeger:2.20.0
     container_name: jaeger-prod
     ports:
       - "16686:16686"
