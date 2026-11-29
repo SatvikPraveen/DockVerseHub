@@ -37,8 +37,6 @@ CREATE INDEX idx_users_username ON users(username);
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_user_profiles_user_id ON user_profiles(user_id);
 
--- Insert sample users
-INSERT INTO users (email, username, password_hash, role) VALUES 
-('admin@dockversehub.com', 'admin', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewgP6YZpwOWH8uCW', 'admin'),
-('user@dockversehub.com', 'testuser', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewgP6YZpwOWH8uCW', 'user')
-ON CONFLICT (email) DO NOTHING;
+-- Demo accounts are not inserted here: user-service creates them on start-up
+-- from SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD, hashed with the same
+-- werkzeug scheme it uses for registrations (see seed_users in app.py).

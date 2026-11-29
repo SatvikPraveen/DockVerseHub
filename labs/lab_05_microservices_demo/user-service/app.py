@@ -56,6 +56,51 @@ logger = logging.getLogger(__name__)
 # runs this, so on PostgreSQL a transaction-scoped advisory lock serialises
 # the CREATE TABLE IF NOT EXISTS statements. Retries cover a database that is
 # still starting.
+# Demo accounts, created on start-up (inside init_db's locked transaction) only
+# when their password variable is set, and only if the email is not taken yet.
+# Hashing them here with werkzeug keeps one password format for seeded and
+# registered users, and keeps passwords out of the repository.
+SEED_ACCOUNTS = [
+    ('SEED_ADMIN', 'admin@dockversehub.com', 'admin', 'admin'),
+    ('SEED_USER', 'user@dockversehub.com', 'testuser', 'user'),
+]
+
+def seed_users(conn):
+    for prefix, default_email, default_username, role in SEED_ACCOUNTS:
+        password = os.getenv(f'{prefix}_PASSWORD')
+        if not password:
+            continue
+        email = os.getenv(f'{prefix}_EMAIL', default_email)
+        username = os.getenv(f'{prefix}_USERNAME', default_username)
+        exists = conn.execute(
+            text('SELECT 1 FROM users WHERE email = :email OR username = :username'),
+            {'email': email, 'username': username},
+        ).first()
+        if exists:
+            continue
+        now = datetime.datetime.utcnow()
+        user_id = conn.execute(
+            text(
+                'INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at) '
+                'VALUES (:email, :username, :password_hash, :role, true, :now, :now) RETURNING id'
+            ),
+            {
+                'email': email,
+                'username': username,
+                'password_hash': generate_password_hash(password),
+                'role': role,
+                'now': now,
+            },
+        ).scalar_one()
+        conn.execute(
+            text(
+                'INSERT INTO user_profiles (user_id, first_name, last_name, phone, timezone, created_at, updated_at) '
+                "VALUES (:user_id, '', '', '', 'UTC', :now, :now)"
+            ),
+            {'user_id': user_id, 'now': now},
+        )
+        logger.info(f"Seeded {role} account {email}")
+
 def init_db(retries=10, delay=2):
     for attempt in range(1, retries + 1):
         try:
@@ -64,6 +109,7 @@ def init_db(retries=10, delay=2):
                     if conn.dialect.name == 'postgresql':
                         conn.execute(text('SELECT pg_advisory_xact_lock(5005)'))
                     db.metadata.create_all(conn)
+                    seed_users(conn)
             return
         except Exception as e:
             if attempt == retries:

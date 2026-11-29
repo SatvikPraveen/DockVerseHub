@@ -55,6 +55,20 @@ curl http://localhost/api/notifications/1
 
 The email shows up in Mailpit at http://localhost:8025.
 
+### Demo accounts
+
+On start-up the user service creates two **demo-only** accounts (if their
+emails are free), from passwords set in `docker-compose.yml`:
+
+| Email | Username | Role | Password (demo only) |
+| --- | --- | --- | --- |
+| admin@dockversehub.com | admin | admin | `admin-demo-password` |
+| user@dockversehub.com | testuser | user | `user-demo-password` |
+
+These passwords are public; never reuse them. In `docker-compose.prod.yml`
+only the admin account is seeded, and its password must come from
+`SEED_ADMIN_PASSWORD` in your env file (see `.env.prod.example`).
+
 The stack takes a minute or two to come up: services start only after the
 databases and brokers they depend on report healthy.
 
