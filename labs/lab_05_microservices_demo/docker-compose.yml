@@ -20,6 +20,8 @@ services:
         condition: service_started
       notification-service:
         condition: service_healthy
+      jaeger:
+        condition: service_healthy
     networks:
       - frontend
       - backend

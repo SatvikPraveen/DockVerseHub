@@ -1,7 +1,7 @@
 # File Location: labs/lab_05_microservices_demo/api-gateway/Dockerfile
 
 # Plain nginx: routing, rate limiting and the token check all live in nginx.conf
-FROM nginx:1.30-alpine AS base
+FROM nginx:1.30.8-alpine-otel AS base
 
 # Development stage
 FROM base AS development
