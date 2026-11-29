@@ -33,6 +33,9 @@ services:
     environment:
       - DATABASE_URL=postgresql://user:password@user-db:5432/users
       - REDIS_URL=redis://redis:6379/0
+      # Demo accounts created on start-up (demo-only passwords, see README)
+      - SEED_ADMIN_PASSWORD=admin-demo-password
+      - SEED_USER_PASSWORD=user-demo-password
       - OTEL_SERVICE_NAME=user-service
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     # The service creates its tables on start-up, so wait for PostgreSQL.
