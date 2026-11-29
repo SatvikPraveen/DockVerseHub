@@ -1,6 +1,17 @@
 # File Location: labs/lab_05_microservices_demo/docker-compose.prod.yml
+#
+# Production-style stack. Secrets and the mail relay come from the
+# environment (see .env.prod.example):
+#   cp .env.prod.example .env.prod   # then edit the values
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# To try it locally without a mail relay, set SMTP_HOST=mailpit and add
+# --profile mailpit to start the bundled Mailpit catcher.
 
-version: "3.8"
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   # API Gateway - Production Configuration
@@ -14,13 +25,15 @@ services:
       - "80:80"
     volumes:
       - ./api-gateway/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./api-gateway/ssl:/etc/nginx/ssl:ro
       - nginx_cache:/var/cache/nginx
-      - nginx_logs:/var/log/nginx
+    # nginx resolves its upstream hostnames once at start-up
     depends_on:
-      - user-service
-      - order-service
-      - notification-service
+      user-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
     networks:
       - frontend
       - backend
@@ -30,11 +43,7 @@ services:
         limits:
           memory: 512M
           cpus: "0.5"
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   # User Service - Production
   user-service:
@@ -43,13 +52,19 @@ services:
       dockerfile: Dockerfile
       target: production
     environment:
-      - DATABASE_URL=postgresql://user:${USER_DB_PASSWORD}@user-db:5432/users
+      - DATABASE_URL=postgresql://user:${USER_DB_PASSWORD:?set USER_DB_PASSWORD}@user-db:5432/users
       - REDIS_URL=redis://redis:6379/0
-      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+      - JWT_SECRET=${JWT_SECRET:?set JWT_SECRET}
       - FLASK_ENV=production
+      - OTEL_SERVICE_NAME=user-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     depends_on:
-      - user-db
-      - redis
+      user-db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
     deploy:
@@ -64,14 +79,10 @@ services:
         max_attempts: 3
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
-      interval: 30s
+      interval: 10s
       timeout: 10s
       retries: 3
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   # Order Service - Production
   order-service:
@@ -80,13 +91,18 @@ services:
       dockerfile: Dockerfile
       target: production
     environment:
-      - DATABASE_URL=postgresql://order:${ORDER_DB_PASSWORD}@order-db:5432/orders
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+      - DATABASE_URL=postgresql://order:${ORDER_DB_PASSWORD:?set ORDER_DB_PASSWORD}@order-db:5432/orders
+      - RABBITMQ_URL=amqp://admin:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672/
       - GO_ENV=production
+      - OTEL_SERVICE_NAME=order-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
     depends_on:
-      - order-db
-      - rabbitmq
+      order-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
     deploy:
@@ -95,19 +111,13 @@ services:
         limits:
           memory: 256M
           cpus: "0.25"
+    # The image is FROM scratch, so the binary probes itself
     healthcheck:
-      test:
-        [
-          "CMD",
-          "wget",
-          "--quiet",
-          "--tries=1",
-          "--spider",
-          "http://localhost:8080/health",
-        ]
-      interval: 30s
+      test: ["CMD", "/main", "healthcheck"]
+      interval: 10s
       timeout: 10s
       retries: 3
+    logging: *default-logging
 
   # Notification Service - Production
   notification-service:
@@ -117,20 +127,38 @@ services:
       target: production
     environment:
       - MONGODB_URL=mongodb://notification-db:27017/notifications
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - RABBITMQ_URL=amqp://admin:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672/
       - KAFKA_BROKERS=kafka:9092
       - NODE_ENV=production
+      # Mail relay: set these for your SMTP provider (see .env.prod.example)
+      - SMTP_HOST=${SMTP_HOST:?set SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_REQUIRE_TLS=${SMTP_REQUIRE_TLS:-true}
+      - SMTP_SECURE=${SMTP_SECURE:-false}
+      - SMTP_FROM=${SMTP_FROM:-notifications@dockversehub.com}
+      - OTEL_SERVICE_NAME=notification-service
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+    # The service connects to MongoDB, RabbitMQ and Kafka once at start-up
     depends_on:
-      - notification-db
-      - rabbitmq
-      - kafka
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      jaeger:
+        condition: service_healthy
     networks:
       - backend
+    restart: always
     deploy:
       resources:
         limits:
           memory: 256M
           cpus: "0.25"
+    logging: *default-logging
 
   # Production Databases
   user-db:
@@ -139,10 +167,15 @@ services:
     environment:
       - POSTGRES_DB=users
       - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=${USER_DB_PASSWORD}
+      - POSTGRES_PASSWORD=${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
     volumes:
       - user_db_data_prod:/var/lib/postgresql/data
-      - ./database/postgres/init-user-db.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./database/postgres/init-user-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d users"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
     restart: always
@@ -158,10 +191,15 @@ services:
     environment:
       - POSTGRES_DB=orders
       - POSTGRES_USER=order
-      - POSTGRES_PASSWORD=${ORDER_DB_PASSWORD}
+      - POSTGRES_PASSWORD=${ORDER_DB_PASSWORD:?set ORDER_DB_PASSWORD}
     volumes:
       - order_db_data_prod:/var/lib/postgresql/data
-      - ./database/postgres/init-order-db.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./database/postgres/init-order-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U order -d orders"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
     restart: always
@@ -173,7 +211,12 @@ services:
       - MONGO_INITDB_DATABASE=notifications
     volumes:
       - notification_db_data_prod:/data/db
-      - ./database/mongodb/init-notification-db.js:/docker-entrypoint-initdb.d/init.js
+      - ./database/mongodb/init-notification-db.js:/docker-entrypoint-initdb.d/init.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - backend
     restart: always
@@ -185,7 +228,7 @@ services:
     command: redis-server /usr/local/etc/redis/redis.conf --appendonly yes
     volumes:
       - redis_data_prod:/data
-      - ./database/redis/redis.conf:/usr/local/etc/redis/redis.conf
+      - ./database/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     networks:
       - backend
     restart: always
@@ -197,18 +240,25 @@ services:
 
   # Message Queues
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    image: rabbitmq:3.13.7-management-alpine
     container_name: rabbitmq-prod
     environment:
       - RABBITMQ_DEFAULT_USER=admin
-      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
     volumes:
       - rabbitmq_data_prod:/var/lib/rabbitmq
-      - ./message-queue/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
+      - ./message-queue/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     ports:
       - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
     networks:
       - backend
+      # management is not internal, so the published UI port is reachable
+      - management
     restart: always
 
   kafka:
@@ -221,12 +271,48 @@ services:
       - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
       - KAFKA_AUTO_CREATE_TOPICS_ENABLE=true
     depends_on:
-      - zookeeper
+      zookeeper:
+        condition: service_healthy
     volumes:
       - kafka_data_prod:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:9092"]
+      interval: 10s
+      timeout: 20s
+      start_period: 20s
+      retries: 12
     networks:
       - backend
     restart: always
+
+  # One-shot job: create the topics (and __consumer_offsets) before the
+  # notification service connects; see docker-compose.yml.
+  kafka-init:
+    image: confluentinc/cp-kafka:7.9.6
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        set -e
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic user-events --partitions 1 --replication-factor 1
+        kafka-consumer-groups --bootstrap-server kafka:9092 --describe \
+          --group notification-group > /dev/null 2>&1 || true
+        for i in $$(seq 1 60); do
+          if kafka-topics --bootstrap-server kafka:9092 --describe --topic __consumer_offsets > /dev/null 2>&1 &&
+             [ -z "$$(kafka-topics --bootstrap-server kafka:9092 --describe --unavailable-partitions)" ]; then
+            echo "Kafka topics ready"
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Kafka topics not ready after 120s" >&2
+        exit 1
+    restart: "no"
+    networks:
+      - backend
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.9.6
@@ -236,28 +322,45 @@ services:
       - ZOOKEEPER_TICK_TIME=2000
     volumes:
       - zookeeper_data_prod:/var/lib/zookeeper/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/2181"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
+    restart: always
+
+  # Local mail catcher, only with --profile mailpit (set SMTP_HOST=mailpit,
+  # SMTP_PORT=1025, SMTP_REQUIRE_TLS=false)
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    profiles: ["mailpit"]
+    ports:
+      - "8025:8025"
+    networks:
+      - backend
+      - management
     restart: always
 
   # Monitoring and Tracing
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/jaeger:2.23.0
     container_name: jaeger-prod
     ports:
       - "16686:16686"
-      - "14268:14268"
-    environment:
-      - COLLECTOR_ZIPKIN_HTTP_PORT=9411
-      - COLLECTOR_OTLP_ENABLED=true
-    volumes:
-      - jaeger_data_prod:/tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:13133/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - backend
+      - management
     restart: always
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.16.0
     container_name: prometheus-prod
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -271,31 +374,94 @@ services:
       - "--web.enable-lifecycle"
     networks:
       - backend
+      - management
     restart: always
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.0.14
     container_name: grafana-prod
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}
     ports:
       - "3000:3000"
     volumes:
       - grafana_data_prod:/var/lib/grafana
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+    networks:
+      - backend
+      - management
+    restart: always
+
+  # Prometheus exporters (see monitoring/prometheus.yml)
+  gateway-exporter:
+    image: nginx/nginx-prometheus-exporter:1.5.3
+    command: ["--nginx.scrape-uri=http://api-gateway:8081/stub_status"]
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: always
+
+  user-db-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--config.file=/etc/postgres_exporter.yml"]
+    volumes:
+      - ./monitoring/postgres_exporter.yml:/etc/postgres_exporter.yml:ro
+    environment:
+      - DATA_SOURCE_URI=user-db:5432/users?sslmode=disable
+      - DATA_SOURCE_USER=user
+      - DATA_SOURCE_PASS=${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
+    depends_on:
+      user-db:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: always
+
+  order-db-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--config.file=/etc/postgres_exporter.yml"]
+    volumes:
+      - ./monitoring/postgres_exporter.yml:/etc/postgres_exporter.yml:ro
+    environment:
+      - DATA_SOURCE_URI=order-db:5432/orders?sslmode=disable
+      - DATA_SOURCE_USER=order
+      - DATA_SOURCE_PASS=${ORDER_DB_PASSWORD:?set ORDER_DB_PASSWORD}
+    depends_on:
+      order-db:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: always
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0-alpine
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      - redis
     networks:
       - backend
     restart: always
 
 networks:
+  # Linux limits interface names to 15 characters, so the bridge names are short
   frontend:
     driver: bridge
     driver_opts:
-      com.docker.network.bridge.name: br-frontend-prod
+      com.docker.network.bridge.name: br-front-prod
+  # Services and databases stay on an internal network; the gateway and the
+  # management UIs are also on non-internal networks so their ports publish.
   backend:
     driver: bridge
     driver_opts:
-      com.docker.network.bridge.name: br-backend-prod
+      com.docker.network.bridge.name: br-back-prod
     internal: true
+  management:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-mgmt-prod
 
 volumes:
   user_db_data_prod:
@@ -312,23 +478,9 @@ volumes:
     driver: local
   zookeeper_data_prod:
     driver: local
-  jaeger_data_prod:
-    driver: local
   prometheus_data_prod:
     driver: local
   grafana_data_prod:
     driver: local
   nginx_cache:
     driver: local
-  nginx_logs:
-    driver: local
-
-secrets:
-  user_db_password:
-    external: true
-  order_db_password:
-    external: true
-  rabbitmq_password:
-    external: true
-  grafana_password:
-    external: true

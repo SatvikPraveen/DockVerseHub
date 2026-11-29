@@ -1,5 +1,7 @@
 // File Location: labs/lab_05_microservices_demo/notification-service/app.js
 
+require("./tracing");
+
 const express = require("express");
 const mongoose = require("mongoose");
 const amqp = require("amqplib");
@@ -7,12 +9,41 @@ const { Kafka } = require("kafkajs");
 const nodemailer = require("nodemailer");
 const WebSocket = require("ws");
 const http = require("http");
+const promClient = require("prom-client");
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
 app.use(express.json());
+
+// Prometheus metrics: default Node.js process metrics plus HTTP request
+// counts and latency per route, served on /metrics.
+promClient.collectDefaultMetrics();
+const httpRequests = new promClient.Counter({
+  name: "http_requests_total",
+  help: "HTTP requests handled",
+  labelNames: ["method", "endpoint", "status"],
+});
+const httpLatency = new promClient.Histogram({
+  name: "http_request_duration_seconds",
+  help: "HTTP request latency in seconds",
+  labelNames: ["method", "endpoint"],
+});
+app.use((req, res, next) => {
+  if (req.path === "/metrics") return next();
+  const end = httpLatency.startTimer();
+  res.on("finish", () => {
+    const endpoint = req.route ? req.baseUrl + req.route.path : "unmatched";
+    end({ method: req.method, endpoint });
+    httpRequests.inc({ method: req.method, endpoint, status: res.statusCode });
+  });
+  next();
+});
+app.get("/metrics", async (req, res) => {
+  res.set("Content-Type", promClient.register.contentType);
+  res.end(await promClient.register.metrics());
+});
 
 // Configuration
 const PORT = process.env.PORT || 3000;
@@ -47,13 +78,22 @@ const notificationSchema = new mongoose.Schema({
 const Notification = mongoose.model("Notification", notificationSchema);
 
 // Email transporter. Defaults to the lab's Mailpit SMTP server; override with
-// SMTP_HOST / SMTP_PORT to use another server.
+// SMTP_HOST / SMTP_PORT to use another server. For a real relay set
+// SMTP_USER / SMTP_PASS and SMTP_REQUIRE_TLS=true (STARTTLS) or
+// SMTP_SECURE=true (implicit TLS, usually port 465).
 const SMTP_HOST = process.env.SMTP_HOST || "mailpit";
 const SMTP_PORT = parseInt(process.env.SMTP_PORT || "1025", 10);
+const SMTP_SECURE = process.env.SMTP_SECURE === "true";
+const SMTP_REQUIRE_TLS = process.env.SMTP_REQUIRE_TLS === "true";
 const emailTransporter = nodemailer.createTransport({
   host: SMTP_HOST,
   port: SMTP_PORT,
-  ignoreTLS: true,
+  secure: SMTP_SECURE,
+  requireTLS: SMTP_REQUIRE_TLS,
+  ignoreTLS: !SMTP_SECURE && !SMTP_REQUIRE_TLS,
+  auth: process.env.SMTP_USER
+    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+    : undefined,
 });
 
 class NotificationService {
@@ -275,7 +315,7 @@ class NotificationService {
 
   async sendEmailNotification(notification) {
     await emailTransporter.sendMail({
-      from: "notifications@dockversehub.com",
+      from: process.env.SMTP_FROM || "notifications@dockversehub.com",
       to: notification.metadata.email,
       subject: notification.title,
       text: notification.message,

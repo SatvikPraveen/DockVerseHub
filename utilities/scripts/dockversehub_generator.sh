@@ -196,7 +196,7 @@ mkdir -p labs/lab_05_microservices_demo/database/{postgres,redis,mongodb}
 mkdir -p labs/lab_05_microservices_demo/message-queue/{rabbitmq,kafka}
 mkdir -p labs/lab_05_microservices_demo/testing/{contract-tests,load-tests,e2e-tests}
 touch labs/lab_05_microservices_demo/{README.md,docker-compose.yml,docker-compose.prod.yml}
-touch labs/lab_05_microservices_demo/api-gateway/{Dockerfile,nginx.conf,auth-middleware.js,rate-limiting.conf}
+touch labs/lab_05_microservices_demo/api-gateway/{Dockerfile,nginx.conf,rate-limiting.conf}
 touch labs/lab_05_microservices_demo/user-service/{Dockerfile,app.py}
 touch labs/lab_05_microservices_demo/order-service/{Dockerfile,app.go}
 touch labs/lab_05_microservices_demo/notification-service/{Dockerfile,app.js}

@@ -13,14 +13,19 @@ import logging
 from functools import wraps
 import json
 import time
-import requests
 
-from models import db
+from telemetry import instrument_app, setup_tracing
+
+# Tracing must be set up before the app and the SQLAlchemy engine exist
+setup_tracing()
+
+from models import db  # noqa: E402
 from models.user import User
 from models.profile import UserProfile
 
 app = Flask(__name__)
 CORS(app)
+instrument_app(app)
 
 # Configuration
 app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
@@ -68,26 +73,6 @@ def init_db(retries=10, delay=2):
 
 init_db()
 
-# Jaeger tracing setup
-JAEGER_ENDPOINT = os.getenv('JAEGER_ENDPOINT')
-
-def create_span(operation_name, trace_id=None):
-    """Simple span creation for tracing"""
-    return {
-        'operation_name': operation_name,
-        'trace_id': trace_id or request.headers.get('X-Trace-Id'),
-        'span_id': datetime.datetime.now().isoformat(),
-        'start_time': datetime.datetime.now()
-    }
-
-def send_to_jaeger(span):
-    """Send span data to Jaeger"""
-    if JAEGER_ENDPOINT:
-        try:
-            requests.post(f"{JAEGER_ENDPOINT}/api/traces", json=span, timeout=1)
-        except:
-            pass  # Don't fail if tracing is unavailable
-
 # Authentication decorator
 def token_required(f):
     @wraps(f)
@@ -128,7 +113,6 @@ def token_required(f):
 @app.route('/health', methods=['GET'])
 def health_check():
     """Health check endpoint"""
-    span = create_span('health_check')
     
     try:
         # Test database connection
@@ -144,8 +128,6 @@ def health_check():
     except Exception as e:
         redis_status = f"unhealthy: {str(e)}"
     
-    span['end_time'] = datetime.datetime.now()
-    send_to_jaeger(span)
     
     return jsonify({
         'status': 'healthy' if db_status == 'healthy' and redis_status == 'healthy' else 'degraded',
@@ -161,7 +143,6 @@ def health_check():
 @app.route('/api/auth/register', methods=['POST'])
 def register():
     """User registration endpoint"""
-    span = create_span('user_register')
     
     try:
         data = request.get_json()
@@ -201,8 +182,6 @@ def register():
         
         logger.info(f"New user registered: {user.email}")
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({
             'message': 'User registered successfully',
@@ -218,7 +197,6 @@ def register():
 @app.route('/api/auth/login', methods=['POST'])
 def login():
     """User login endpoint"""
-    span = create_span('user_login')
     
     try:
         data = request.get_json()
@@ -260,8 +238,6 @@ def login():
         
         logger.info(f"User logged in: {user.email}")
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({
             'token': token,
@@ -281,7 +257,6 @@ def login():
 @token_required
 def logout(current_user):
     """User logout endpoint"""
-    span = create_span('user_logout')
     
     try:
         token = request.headers.get('Authorization').split(" ")[1]
@@ -298,8 +273,6 @@ def logout(current_user):
         
         logger.info(f"User logged out: {current_user.email}")
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({'message': 'Logged out successfully'})
         
@@ -311,7 +284,6 @@ def logout(current_user):
 @token_required
 def get_current_user(current_user):
     """Get current user information"""
-    span = create_span('get_current_user')
     
     try:
         profile = UserProfile.query.filter_by(user_id=current_user.id).first()
@@ -332,8 +304,6 @@ def get_current_user(current_user):
             }
         }
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({'user': user_data})
         
@@ -345,7 +315,6 @@ def get_current_user(current_user):
 @token_required
 def get_user(current_user, user_id):
     """Get user by ID"""
-    span = create_span('get_user')
     
     try:
         # Check if user can access this information
@@ -372,8 +341,6 @@ def get_user(current_user, user_id):
             }
         }
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({'user': user_data})
         
@@ -385,7 +352,6 @@ def get_user(current_user, user_id):
 @token_required
 def update_user(current_user, user_id):
     """Update user information"""
-    span = create_span('update_user')
     
     try:
         # Check if user can update this information
@@ -416,8 +382,6 @@ def update_user(current_user, user_id):
         
         logger.info(f"User updated: {user.email}")
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({'message': 'User updated successfully'})
         
@@ -430,7 +394,6 @@ def update_user(current_user, user_id):
 @token_required
 def delete_user(current_user, user_id):
     """Delete user"""
-    span = create_span('delete_user')
     
     try:
         # Only admins can delete users, or users can delete themselves
@@ -447,8 +410,6 @@ def delete_user(current_user, user_id):
         
         logger.info(f"User deleted: {user.email}")
         
-        span['end_time'] = datetime.datetime.now()
-        send_to_jaeger(span)
         
         return jsonify({'message': 'User deleted successfully'})
         

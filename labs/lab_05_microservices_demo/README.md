@@ -78,6 +78,37 @@ databases and brokers they depend on report healthy.
 - `management` is a non-internal network for the UIs above (RabbitMQ, Jaeger,
   Prometheus, Grafana, Mailpit), so their published ports are reachable.
 
+## Observability
+
+- **Metrics**: every service serves Prometheus metrics on `/metrics`
+  (`http_requests_total`, `http_request_duration_seconds`, plus runtime
+  metrics). Exporters cover the gateway (nginx `stub_status`), both
+  PostgreSQL databases and Redis; RabbitMQ uses its built-in plugin. All
+  targets are listed at http://localhost:9090/targets. Grafana has Prometheus
+  provisioned as its default data source.
+- **Tracing**: the user, order and notification services use the
+  OpenTelemetry SDK and export spans over OTLP to Jaeger
+  (`OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318`). Make a request through the
+  gateway, then open http://localhost:16686 and pick a service.
+- **Kafka topics** are created by the one-shot `kafka-init` job before the
+  notification service starts.
+
+## Production Compose File
+
+`docker-compose.prod.yml` runs the same stack with resource limits, restart
+policies and persistent volumes. Passwords, the JWT secret and the SMTP relay
+come from an env file:
+
+```bash
+cp .env.prod.example .env.prod   # edit every value; .env.prod is git-ignored
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+To try it without a mail relay, set `SMTP_HOST=mailpit`, `SMTP_PORT=1025` and
+`SMTP_REQUIRE_TLS=false`, and add `--profile mailpit`. RabbitMQ's management
+login is `admin` with `RABBITMQ_PASSWORD`; Grafana's is `admin` with
+`GRAFANA_PASSWORD`.
+
 ## Key Features
 
 - **Service Discovery**: Automatic service registration

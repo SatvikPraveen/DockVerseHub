@@ -1,26 +1,7 @@
 # File Location: labs/lab_05_microservices_demo/api-gateway/Dockerfile
 
-FROM node:22-alpine AS middleware-builder
-
-WORKDIR /app
-
-# Copy middleware files
-COPY auth-middleware.js .
-COPY package.json .
-
-# Install dependencies
-RUN npm install
-
-# Nginx with custom middleware
-FROM nginx:alpine AS base
-
-# Install Node.js for middleware
-RUN apk add --no-cache nodejs npm curl
-
-WORKDIR /app
-
-# Copy middleware from builder
-COPY --from=middleware-builder /app /app
+# Plain nginx: routing, rate limiting and the token check all live in nginx.conf
+FROM nginx:1.30-alpine AS base
 
 # Development stage
 FROM base AS development
@@ -59,7 +40,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
 # Labels
 LABEL maintainer="DockVerseHub" \
       version="1.0" \
-      description="API Gateway with rate limiting and authentication"
+      description="API Gateway with rate limiting and a token check"
 
 EXPOSE 80
 
