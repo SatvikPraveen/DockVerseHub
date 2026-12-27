@@ -206,3 +206,7 @@ Contributions are welcome. See [CONTRIBUTING.md](docs/CONTRIBUTING.md), and repo
 Licensed under the [MIT License](LICENSE).
 
 If you use DockVerseHub or its benchmark harness in academic work, please cite it using [CITATION.cff](CITATION.cff). GitHub's "Cite this repository" button renders it as APA or BibTeX. When citing a specific result, include the experiment ID, the run ID and the commit recorded in that run's `environment.json`.
+
+---
+
+If this was useful, a star helps others find it.
